@@ -55,6 +55,14 @@ select{width:100%;padding:11px;border:2px solid var(--line);background:#fff;colo
 #jump button.done{background:var(--violet);border-color:var(--violet);color:#fff}
 #jump button.now{border-color:var(--ink);box-shadow:0 0 0 2px var(--amber)}
 
+.opt.right,#jump button.right{border-color:var(--teal);background:#dcf7ee;color:var(--ink)}
+.opt.wrong,#jump button.wrong{border-color:var(--pink);background:#ffe3ee;color:var(--ink)}
+.opt.right span{background:var(--teal);color:#fff}
+.opt.wrong span{background:var(--pink);color:#fff}
+.opt:disabled{opacity:1;cursor:default}
+.opt small{display:block;font-weight:700}
+#feedback{font-weight:700;font-size:1.1rem;margin-top:6px}
+#feedback:empty{display:none}
 .score{display:flex;gap:28px;align-items:center;flex-wrap:wrap;margin-bottom:22px}
 .ring{width:160px;height:160px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--teal) calc(var(--p)*1%),var(--line) 0)}
 .ring div{width:124px;height:124px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:2.2rem;font-weight:800}
@@ -67,7 +75,7 @@ select{width:100%;padding:11px;border:2px solid var(--line);background:#fff;colo
 .item small{display:block;font-weight:700}
 
 @media(max-width:680px){.hero,.sides{grid-template-columns:1fr}.side+.side{border-left:0;border-top:8px solid var(--pink)}.hero img{box-shadow:8px 8px 0 var(--amber)}}
-@media(max-width:420px){.nav{flex-wrap:nowrap;gap:6px}.nav button{padding:10px 12px}}
+@media(max-width:420px){.nav{flex-wrap:nowrap;gap:6px}.nav button{padding:10px 8px;font-size:.9rem}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -84,7 +92,7 @@ select{width:100%;padding:11px;border:2px solid var(--line);background:#fff;colo
       <div class="sides">
         <div class="side">
           <h3>Quick practice</h3>
-          <p>Random questions. Choose how many you want.</p>
+          <p>Random questions. Submit each answer to see if it is right.</p>
           <select id="count" aria-label="Number of questions">
             <option value="10">10 questions, 15 minutes</option>
             <option value="15" selected>15 questions, 22 min 30 sec</option>
@@ -106,9 +114,11 @@ select{width:100%;padding:11px;border:2px solid var(--line);background:#fff;colo
     <div class="bar"><i id="fill"></i></div>
     <div class="qtext" id="qtext"></div>
     <div id="options" role="radiogroup" aria-labelledby="qtext"></div>
+    <p id="feedback" role="status"></p>
     <div class="nav">
       <button class="ghost" id="prev-btn">Previous</button>
       <button class="amber" id="finish-btn">Finish test</button>
+      <button class="pink" id="submit-btn">Submit answer</button>
       <button id="next-btn">Next</button>
     </div>
     <div id="jump" aria-label="Go to question"></div>
@@ -270,7 +280,7 @@ const questions = [
 // ===== APP =====
 const $ = id => document.getElementById(id);
 const letter = i => String.fromCharCode(65 + i);
-let mode, set = [], picked = [], current = 0, endTime = 0, ticker;
+let mode, set = [], picked = [], checked = [], current = 0, endTime = 0, ticker;
 document.querySelector('.total').textContent = questions.length;
 
 function show(id) {
@@ -294,6 +304,7 @@ function start(newMode) {
   set = mode === 'quick' ? shuffle(questions).slice(0, count) : questions;
   const seconds = mode === 'quick' ? count * 90 : 20 * 60;
   picked = Array(set.length).fill(null);
+  checked = Array(set.length).fill(false);
   current = 0;
   endTime = Date.now() + seconds * 1000;
   clearInterval(ticker);
@@ -317,17 +328,28 @@ function render() {
   $('progress').textContent = `Question ${current + 1} of ${set.length}`;
   $('fill').style.width = `${picked.filter(p => p !== null).length / set.length * 100}%`;
   $('qtext').innerHTML = q.question;
-  $('options').innerHTML = q.options.map((o, i) =>
-    `<button type="button" class="opt" role="radio" aria-checked="${picked[current] === i}"><span>${letter(i)}</span><div>${o}</div></button>`).join('');
+  const done = checked[current];   // true after "Submit answer" (quick practice only)
+  $('options').innerHTML = q.options.map((o, i) => {
+    let state = '', note = '';
+    if (done && i === q.answer) { state = 'right'; note = picked[current] === i ? 'Your answer, correct' : 'Correct answer'; }
+    else if (done && picked[current] === i) { state = 'wrong'; note = 'Your answer, wrong'; }
+    return `<button type="button" class="opt ${state}" role="radio" aria-checked="${picked[current] === i}" ${done ? 'disabled' : ''}><span>${letter(i)}</span><div>${o}<small>${note}</small></div></button>`;
+  }).join('');
   [...$('options').children].forEach((b, i) => b.onclick = () => {
     picked[current] = i;
     render();
     $('options').children[i].focus({ preventScroll: true });
   });
+  $('feedback').textContent = !done ? '' : picked[current] === q.answer
+    ? 'Correct!' : `Wrong. The correct answer is ${letter(q.answer)}.`;
+  $('submit-btn').hidden = mode !== 'quick' || done;
+  $('submit-btn').disabled = picked[current] === null;
   $('prev-btn').disabled = current === 0;
   $('next-btn').disabled = current === set.length - 1;
   [...$('jump').children].forEach((b, i) => {
-    b.className = (picked[i] !== null ? 'done' : '') + (i === current ? ' now' : '');
+    let state = picked[i] !== null ? 'done' : '';
+    if (checked[i]) state = picked[i] === set[i].answer ? 'right' : 'wrong';
+    b.className = state + (i === current ? ' now' : '');
   });
 }
 
@@ -362,6 +384,11 @@ function goHome() { clearInterval(ticker); show('home'); }
 
 $('quick-btn').onclick = () => start('quick');
 $('timed-btn').onclick = () => start('timed');
+$('submit-btn').onclick = () => {
+  checked[current] = true;
+  render();
+  if (current < set.length - 1) $('next-btn').focus({ preventScroll: true });
+};
 $('prev-btn').onclick = () => { current--; render(); };
 $('next-btn').onclick = () => { current++; render(); };
 $('finish-btn').onclick = () => {
